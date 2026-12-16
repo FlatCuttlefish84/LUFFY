@@ -1,0 +1,70 @@
+name: Update TODO README
+
+on:
+  workflow_dispatch:
+
+jobs:
+  update-todo:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Update dev README
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ github.repository }}
+          TARGET_BRANCH: dev
+          SOURCE_URL: https://raw.githubusercontent.com/Presleyu287708/LUFFY-todo-sync/09db252ddf002451ef078edcec3f5f9d7a872ef4/README.md
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import urllib.request
+
+          repo = os.environ["TARGET_REPO"]
+          branch = os.environ["TARGET_BRANCH"]
+          source_url = os.environ["SOURCE_URL"]
+          token = os.environ["GH_TOKEN"]
+
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "luffy-todo-sync",
+              "Content-Type": "application/json",
+          }
+
+          def request(url, method="GET", data=None):
+              req = urllib.request.Request(url, method=method, headers=headers, data=data)
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  return resp.status, resp.read()
+
+          status, source_bytes = request(source_url)
+          text = source_bytes.decode("utf-8")
+          marker = "### 📝 Complete TODO List"
+          assert marker in text, "TODO section marker missing"
+          entry_count = sum(1 for line in text.splitlines() if line.startswith("- [ ] **"))
+          print(f"TODO entries: {entry_count}")
+          assert entry_count == 215, f"Unexpected TODO entry count: {entry_count}"
+
+          status, body = request(f"https://api.github.com/repos/{repo}/contents/README.md?ref={branch}")
+          current = json.loads(body)
+          current_sha = current["sha"]
+
+          payload = json.dumps({
+              "message": "Update TODO list for dev branch changes",
+              "content": base64.b64encode(source_bytes).decode("ascii"),
+              "sha": current_sha,
+              "branch": branch,
+          }).encode("utf-8")
+
+          status, body = request(
+              f"https://api.github.com/repos/{repo}/contents/README.md",
+              method="PUT",
+              data=payload,
+          )
+          result = json.loads(body)
+          print(f"PUT status: {status}")
+          print(f"commit: {result.get('commit', {}).get('sha')}")
+          print(f"content sha: {result.get('content', {}).get('sha')}")
+          PY
